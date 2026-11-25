@@ -1,0 +1,2 @@
+En esta carpeta se deberan guardar las 300 imagenes
+puedes egneraras con procesing 

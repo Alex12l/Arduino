@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Document</title>
+  </head>
+  <body>
+    <div class="main" id="contenedor">
+      <button id="connectBtn" type="button">Conectar arduino</button>
+      <div id="mensaje">Desconectado</div>
+    </div>
+
+    <!--Dependiendo de la postura de la mano si esta abierta o cferrada encenderemos o
+   apagaremos un led en arduino, para la comunicacion usaremos >WebSocket-->
+
+   <!--Procedimientos:
+        1. Arduino debe tener el programa que lee SerialMonitor listo
+        2. Abrir cmd -> node-red y agregar los nodos: "Werbsocket in", "debug" y "serialOut" (INSTANCIAR)
+   -->
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.2/p5.min.js"></script>
+
+    <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
+
+    <style>
+      .main {
+        width: 90%;
+        display: block;
+        margin: 0 auto;
+        text-align: center;
+      }
+      .btn {
+        display: block;
+        text-align: center;
+      }
+    </style>
+
+    <script>
+      //objetos
+      let handPose;
+      let video;
+      let hands = [];
+
+      let socket = null;
+      let lastSentCommand = null;
+
+      //constantes
+      const WS_URL = "ws://localhost:1880/ws/hand";
+      const WRIST_INDEX = 0;
+      const INDEX_MCP_INDEX = 5;
+      const FINGERTIP_INDICES = [8, 12, 16, 20];
+
+      function preload() {
+        handPose = ml5.handPose({ flipped: true });
+      }
+
+      function setup() {
+        const canvas = createCanvas(640, 480);
+        canvas.parent("contenedor");
+
+        video = createCapture(VIDEO, { flipped: true });
+        video.size(640, 480);
+        video.hide();
+
+        handPose.detectStart(video, gotHands);
+
+        //programar el envio de datos al socket
+        const connectBtn = document.getElementById("connectBtn");
+        connectBtn.addEventListener("click", toggleSocket);
+      }
+
+      function gotHands(results) {
+        hands = results;
+      }
+
+      function ishandOpen(hand) {
+        const keypoints = hand.keypoints;
+
+        if (!keypoints || keypoints.length < 21) return null;
+
+        const wrist = keypoints[WRIST_INDEX];
+        const indexBase = keypoints[INDEX_MCP_INDEX];
+
+        const palmScale = dist(wrist.x, wrist.y, indexBase.x, indexBase.y);
+        if (palmScale < 15) return null;
+
+        let extendedCount = 0;
+
+        for (const tipIndex of FINGERTIP_INDICES) {
+          const tip = keypoints[tipIndex];
+          const dWrist = dist(tip.x, tip.y, wrist.x, wrist.y);
+
+          if (dWrist > palmScale * 1.45) {
+            extendedCount++;
+          }
+        }
+
+        return extendedCount >= 3;
+      }
+
+      //comunicacion
+      function toggleSocket() {
+        if (
+          socket &&
+          (socket.readyState === WebSocket.OPEN ||
+            socket.readyState === WebSocket.CONNECTING)
+        ) {
+          socket.close();
+          return;
+        }
+        lastSentCommand = null;
+        updateStatus("Conectando a WebSocket");
+
+        //Creamos un nuevo objeto WebSocket (Api, JS)
+        socket = new WebSocket(WS_URL);
+
+        socket.addEventListener("open", () => {
+          updateStatus("WebSocket creado y conectado correctamente");
+        });
+
+        socket.addEventListener("close", () => {
+          socket = null;
+          lastSentCommand = null;
+          updateStatus("WebSocket desconectado");
+        });
+        socket.addEventListener("error", () => {
+          updateStatus("Error de WebSocket, verifique servicio");
+        });
+      }
+
+      //comunicacion
+      function sendCommand(cmd) {
+        if (
+          !socket ||
+          socket.readyState !== WebSocket.OPEN ||
+          cmd === lastSentCommand
+        ) {
+          return;
+        }
+        socket.send(cmd);
+        lastSentCommand = cmd;
+      }
+
+      function updateStatus(texto) {
+        document.querySelector("#mensaje").textContent = texto;
+      }
+
+      //renderiza la imagen en el lienzo
+      function draw() {
+        image(video, 0, 0, width, height);
+
+        if (hands.length > 0) {
+          const hand = hands[0];
+          const open = ishandOpen(hand);
+
+          fill(0, 255, 140);
+          noStroke();
+
+          for (const punto of hand.keypoints) {
+            circle(punto.x, punto.y, 8);
+          }
+
+          if (open !== null) {
+            const label = open ? "ABIERTA" : "CERRADA";
+
+            fill(255);
+            textSize(20);
+            text(label, 16, 32);
+
+            const command = open ? "1" : "0";
+            sendCommand(command);
+          }
+        }
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Control de servo con la cabeza</title>
+  </head>
+  <body>
+    <h2>Control de servomotor con FaceMesh</h2>
+
+    <button id="conectaWS">Conectar WebSocket</button>
+
+    <h3 id="estado">Desconectado</h3>
+    <h3 id="angulo">Inclinación: 0°</h3>
+    <h3 id="servo">Servo: 90°</h3>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+    <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
+
+
+    <script>
+      let video;
+      let faceMesh;
+      let faces = [];
+      let socket;
+
+      let ultimoAngulo = null;
+      let ultimaPosicion = -1;
+
+      const WS_URL = "ws://localhost:1880/ws/hand";
+
+      // Cambia a true si el servo gira al lado contrario
+      const INVERTIR = false;
+
+      function preload() {
+        faceMesh = ml5.faceMesh({
+          maxFaces: 1,
+          refineLandmarks: true,
+          flipHorizontal: false,
+        });
+      }
+
+      function setup() {
+        createCanvas(640, 480);
+
+        video = createCapture(VIDEO);
+        video.size(640, 480);
+        video.hide();
+
+        faceMesh.detectStart(video, (results) => {
+          faces = results;
+        });
+
+        document
+          .getElementById("conectaWS")
+          .addEventListener("click", conectarWS);
+      }
+
+      function conectarWS() {
+        if (socket && socket.readyState === WebSocket.OPEN) {
+          socket.close();
+          return;
+        }
+
+        document.getElementById("estado").innerText = "Conectando...";
+
+        socket = new WebSocket(WS_URL);
+
+        socket.onopen = () => {
+          document.getElementById("estado").innerText = "WebSocket conectado";
+
+          ultimaPosicion = -1;
+        };
+
+        socket.onclose = () => {
+          document.getElementById("estado").innerText =
+            "WebSocket desconectado";
+        };
+
+        socket.onerror = () => {
+          document.getElementById("estado").innerText = "Error de conexión";
+        };
+      }
+
+      function draw() {
+        image(video, 0, 0, width, height);
+
+        if (faces.length > 0) {
+          let puntos = faces[0].keypoints;
+
+        
+          let ojoIzq = puntos[33];
+          let ojoDer = puntos[263];
+
+       
+          let dx = ojoDer.x - ojoIzq.x;
+          let dy = ojoDer.y - ojoIzq.y;
+
+          let angulo = (Math.atan2(dy, dx) * 180) / Math.PI;
+
+          // Normalizar para mantener la referencia horizontal
+          if (angulo > 90) angulo -= 180;
+          if (angulo < -90) angulo += 180;
+
+          ultimoAngulo = angulo;
+
+          // Zona muerta para evitar movimientos pequeños
+          let posicion = 90;
+
+          if (Math.abs(angulo) > 10) {
+            let signo = INVERTIR ? -1 : 1;
+
+            posicion = 90 + signo * angulo * 2;
+          }
+
+          // Limitar movimiento del servo
+          posicion = Math.round(Math.max(45, Math.min(135, posicion)));
+
+          // Mostrar información
+          document.getElementById("angulo").innerText =
+            "Inclinación: " + angulo.toFixed(1) + "°";
+
+          document.getElementById("servo").innerText =
+            "Servo: " + posicion + "°";
+
+          // Enviar solamente cuando cambia la posición
+          if (
+            socket &&
+            socket.readyState === WebSocket.OPEN &&
+            Math.abs(posicion - ultimaPosicion) >= 2
+          ) {
+            socket.send(posicion + "\n");
+            ultimaPosicion = posicion;
+          }
+
+          // Dibujar línea de los ojos
+          stroke(255, 0, 0);
+          strokeWeight(4);
+          line(ojoIzq.x, ojoIzq.y, ojoDer.x, ojoDer.y);
+
+          fill(0, 255, 0);
+          noStroke();
+          circle(ojoIzq.x, ojoIzq.y, 12);
+          circle(ojoDer.x, ojoDer.y, 12);
+        } else {
+          document.getElementById("angulo").innerText = "Rostro no detectado";
+        }
+      }
+    </script>
+  </body>
+</html>

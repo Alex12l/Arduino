@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Document</title>
+  </head>
+  <body>
+    <h1>Detector de eprsonas</h1>
+    <form action="">
+      <button type="button" id="conectaWS">Conectar</button>
+    </form>
+    <h3 id="mensaje">Desconectado</h3>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+    <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
+
+    <script>
+      /*
+       * 👋 Hello! This is an ml5.js example made and shared with ❤️.
+       * Learn more about the ml5.js project: https://ml5js.org/
+       * ml5.js license and Code of Conduct: https://github.com/ml5js/ml5-next-gen/blob/main/LICENSE.md
+       *
+       * This example demonstrates drawing skeletons on poses for the MoveNet model.
+       */
+
+      let video;
+      let bodyPose;
+      let poses = [];
+      let connections;
+      let socket;
+      let estadoLed1 = false;
+      let estadoLed2 = false;
+
+      const WS_URL = "ws://localhost:1880/ws/hand";
+      const conectaWS = document.getElementById("conectaWS");
+      conectaWS.addEventListener("click", toggleSocket);
+
+      function preload() {
+        // Load the bodyPose model
+        bodyPose = ml5.bodyPose();
+      }
+      function toggleSocket() {
+        if (
+          socket &&
+          (socket.readyState === WebSocket.OPEN ||
+            socket.readyState === WebSocket.CONNECTING)
+        ) {
+          socket.close();
+          return;
+        }
+        updateStatus("Conectando a WebSocket");
+
+        //Creamos un nuevo objeto WebSocket (Api, JS)
+        socket = new WebSocket(WS_URL);
+
+        socket.addEventListener("open", () => {
+          updateStatus("WebSocket creado y conectado correctamente");
+        });
+
+        socket.addEventListener("close", () => {
+          socket = null;
+          updateStatus("WebSocket desconectado");
+        });
+        socket.addEventListener("error", () => {
+          updateStatus("Error de WebSocket, verifique servicio");
+        });
+      }
+      function setup() {
+        createCanvas(640, 480);
+
+        // Create the video and hide it
+        video = createCapture(VIDEO);
+        video.size(640, 480);
+        video.hide();
+
+        // Start detecting poses in the webcam video
+        bodyPose.detectStart(video, gotPoses);
+        // Get the skeleton connection information
+        connections = bodyPose.getSkeleton();
+      }
+
+      function draw() {
+        image(video, 0, 0, width, height);
+
+        // Contar personas con puntos clave confiables
+        let personas = poses.filter((pose) => {
+          return pose.keypoints.some((keypoint) => keypoint.confidence > 0.3);
+        }).length;
+
+        // Mostrar cantidad de personas
+        fill(255);
+        stroke(0);
+        strokeWeight(2);
+        textSize(24);
+        text("Personas: " + personas, 20, 30);
+
+        // Control de LEDs mediante WebSocket
+        if (socket && socket.readyState === WebSocket.OPEN) {
+          if (personas >= 1 && !estadoLed1) {
+            socket.send("1");
+            estadoLed1 = true;
+          }
+
+          if (personas < 1 && estadoLed1) {
+            socket.send("11");
+            estadoLed1 = false;
+          }
+
+          if (personas >= 2 && !estadoLed2) {
+            socket.send("2");
+            estadoLed2 = true;
+          }
+
+          if (personas < 2 && estadoLed2) {
+            socket.send("22");
+            estadoLed2 = false;
+          }
+        }
+
+        // Dibujar esqueleto
+        for (let pose of poses) {
+          for (let connection of connections) {
+            let pointA = pose.keypoints[connection[0]];
+            let pointB = pose.keypoints[connection[1]];
+
+            if (pointA.confidence > 0.1 && pointB.confidence > 0.1) {
+              stroke(255, 0, 0);
+              strokeWeight(2);
+              line(pointA.x, pointA.y, pointB.x, pointB.y);
+            }
+          }
+
+          for (let keypoint of pose.keypoints) {
+            if (keypoint.confidence > 0.1) {
+              fill(0, 255, 0);
+              noStroke();
+              circle(keypoint.x, keypoint.y, 10);
+            }
+          }
+        }
+      }
+
+      function gotPoses(results) {
+        poses = results;
+      }
+      function updateStatus(texto) {
+        document.getElementById("mensaje").innerText = texto;
+      }
+    </script>
+  </body>
+</html>

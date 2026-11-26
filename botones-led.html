@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Control de 4 LEDs</title>
+
+    <style>
+      body {
+        text-align: center;
+        font-family: Arial;
+      }
+
+      button {
+        padding: 20px;
+        margin: 10px;
+        font-size: 18px;
+        border-radius: 10px;
+        cursor: pointer;
+      }
+
+      .activo {
+        background: green;
+        color: white;
+      }
+    </style>
+  </head>
+
+  <body>
+    <h1>Control de 4 LEDs</h1>
+    <h3 id="mensaje">Desconectado</h3>
+    <form action="">
+      <button type="button" id="conectaWS">Conectar</button>
+
+      <button type="button" id="btn1">LED 1</button>
+      <button type="button" id="btn2">LED 2</button>
+      <button type="button" id="btn3">LED 3</button>
+      <button type="button" id="btn4">LED 4</button>
+    </form>
+
+    <script>
+      let socket = null;
+      let lastSentCommand = null;
+      let estados = [false, false, false, false];
+
+      const WS_URL = "ws://localhost:1880/ws/hand";
+      const conectaWS = document.getElementById("conectaWS");
+      const btn1 = document.getElementById("btn1");
+      const btn2 = document.getElementById("btn2");
+      const btn3 = document.getElementById("btn3");
+      const btn4 = document.getElementById("btn4");
+
+      conectaWS.addEventListener("click", toggleSocket);     
+      btn1.addEventListener("click", () => {
+        sendCommand("1");
+      });
+      btn2.addEventListener("click", () => {
+        sendCommand("2");
+      });
+      btn3.addEventListener("click", () => {
+        sendCommand("3");
+      });
+      btn4.addEventListener("click", () => {
+        sendCommand("4");
+      });
+
+      function toggleSocket() {
+        if (
+          socket &&
+          (socket.readyState === WebSocket.OPEN ||
+            socket.readyState === WebSocket.CONNECTING)
+        ) {
+          socket.close();
+          return;
+        }
+        updateStatus("Conectando a WebSocket");
+
+        //Creamos un nuevo objeto WebSocket (Api, JS)
+        socket = new WebSocket(WS_URL);
+
+        socket.addEventListener("open", () => {
+          updateStatus("WebSocket creado y conectado correctamente");
+        });
+
+        socket.addEventListener("close", () => {
+          socket = null;
+          lastSentCommand = null;
+          updateStatus("WebSocket desconectado");
+        });
+        socket.addEventListener("error", () => {
+          updateStatus("Error de WebSocket, verifique servicio");
+        });
+      }
+
+      function sendCommand(num) {
+        if (!socket || socket.readyState !== WebSocket.OPEN) return;
+
+        estados[num - 1] = !estados[num - 1];
+
+        let comando = estados[num - 1] ? num : num * 11;
+
+        socket.send(String(comando));
+      }
+
+      function updateStatus(texto) {
+        document.getElementById("mensaje").innerText = texto;
+      }
+
+      updateStatus("Pulse click en conectar para inciar");
+    </script>
+  </body>
+</html>

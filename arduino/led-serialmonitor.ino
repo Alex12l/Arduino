@@ -1,21 +1,25 @@
-const int LED_PIN = 7;
-void setup()
-{
-  pinMode (LED_PIN, OUTPUT);
-  digitalWrite(LED_PIN, LOW);
+
+#include <Servo.h>
+
+Servo microservo;
+
+int angulo = 90;
+
+void setup() {
   Serial.begin(9600);
+
+  microservo.attach(9);
+  microservo.write(90);
 }
 
-void loop(){
-  while(Serial.available() > 0)
-  {
-    char command = Serial.read();
+void loop() {
 
-    if(command == '1'){
-      digitalWrite(LED_PIN, HIGH);
-    }else{
-      digitalWrite(LED_PIN, LOW);
+  if (Serial.available() > 0) {
+
+    angulo = Serial.parseInt();
+
+    if (angulo >= 0 && angulo <= 180) {
+      microservo.write(angulo);
     }
-
   }
 }
